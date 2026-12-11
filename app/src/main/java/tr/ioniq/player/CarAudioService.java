@@ -20,8 +20,8 @@ public class CarAudioService extends MediaLibraryService {
     private SharedPreferences prefs;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (p,k) -> {
-        if(session != null && ChannelStore.KEY.equals(k)) {
-            session.notifyChildrenChanged("all", ChannelStore.read(this).size(), null);
+        if (session != null && ChannelStore.KEY.equals(k)) {
+            session.notifyChildrenChanged("all", channels("all").size(), null);
             session.notifyChildrenChanged("favorites", channels("favorites").size(), null);
         }
     };
@@ -49,8 +49,7 @@ public class CarAudioService extends MediaLibraryService {
         player.setHandleAudioBecomingNoisy(true);
 
         PendingIntent activity = PendingIntent.getActivity(
-            this,
-            0,
+            this, 0,
             new Intent(this, MainActivity.class),
             PendingIntent.FLAG_IMMUTABLE |
             PendingIntent.FLAG_UPDATE_CURRENT
@@ -68,16 +67,18 @@ public class CarAudioService extends MediaLibraryService {
 
     @Override
     public MediaLibrarySession onGetSession(MediaSession.ControllerInfo c) {
+
         String pkg = c.getPackageName();
 
         android.util.Log.i("IONIQ_AUTO", "Baglanti: " + pkg);
 
-        if ("android.media.browse.MediaBrowserService".equals(pkg)
-                || c.isTrusted()
+        if ("android.media.session.MediaController".equals(pkg)
+                || "android.media.browse.MediaBrowserService".equals(pkg)
+                || "com.google.android.projection.gearhead".equals(pkg)
                 || getPackageName().equals(pkg)
-                || "com.google.android.projection.gearhead".equals(pkg)) {
+                || c.isTrusted()) {
 
-            android.util.Log.i("IONIQ_AUTO", "Baglanti kabul edildi");
+            android.util.Log.i("IONIQ_AUTO", "Baglanti kabul edildi: " + pkg);
             return session;
         }
 
@@ -86,6 +87,7 @@ public class CarAudioService extends MediaLibraryService {
     }
 
     private List<ChannelStore.Channel> channels(String folder) {
+
         List<ChannelStore.Channel> list =
             new ArrayList<>(ChannelStore.read(this));
 
@@ -97,6 +99,7 @@ public class CarAudioService extends MediaLibraryService {
     }
 
     private MediaItem folder(String id, String title) {
+
         return new MediaItem.Builder()
             .setMediaId(id)
             .setMediaMetadata(
@@ -105,8 +108,7 @@ public class CarAudioService extends MediaLibraryService {
                     .setIsBrowsable(true)
                     .setIsPlayable(false)
                     .build()
-            )
-            .build();
+            ).build();
     }
 
     private MediaItem item(ChannelStore.Channel c, boolean playable) {
@@ -141,12 +143,11 @@ public class CarAudioService extends MediaLibraryService {
             MediaSession.ControllerInfo c,
             LibraryParams p
         ) {
+
             android.util.Log.i("IONIQ_AUTO", "Ana menu istendi");
 
             return Futures.immediateFuture(
-                LibraryResult.ofItem(
-                    folder("root", "IONIQ Ses"), p
-                )
+                LibraryResult.ofItem(folder("root", "IONIQ Ses"), p)
             );
         }
 
@@ -159,11 +160,13 @@ public class CarAudioService extends MediaLibraryService {
             int pageSize,
             LibraryParams p
         ) {
+
             android.util.Log.i("IONIQ_AUTO", "Liste istendi: " + parent);
 
             List<MediaItem> out = new ArrayList<>();
 
             if ("root".equals(parent)) {
+
                 out.add(folder("favorites", "Favoriler"));
                 out.add(folder("all", "Tüm kanallar"));
 
@@ -184,6 +187,8 @@ public class CarAudioService extends MediaLibraryService {
                 offset + Math.max(1, pageSize)
             );
 
+            android.util.Log.i("IONIQ_AUTO", "Liste gonderildi: " + (to - from));
+
             return Futures.immediateFuture(
                 LibraryResult.ofItemList(out.subList(from, to), p)
             );
@@ -195,6 +200,7 @@ public class CarAudioService extends MediaLibraryService {
             MediaSession.ControllerInfo c,
             String id
         ) {
+
             if ("root".equals(id)) {
                 return Futures.immediateFuture(
                     LibraryResult.ofItem(folder(id, "IONIQ Ses"), null)
@@ -208,8 +214,7 @@ public class CarAudioService extends MediaLibraryService {
                         folder(
                             id,
                             "all".equals(id) ? "Tüm kanallar" : "Favoriler"
-                        ),
-                        null
+                        ), null
                     )
                 );
             }
@@ -236,10 +241,10 @@ public class CarAudioService extends MediaLibraryService {
             MediaSession.ControllerInfo c,
             List<MediaItem> requested
         ) {
+
             List<MediaItem> out = new ArrayList<>();
 
             for (MediaItem r : requested) {
-
                 for (ChannelStore.Channel ch : channels("all")) {
 
                     if (ch.id.equals(r.mediaId)) {
@@ -259,6 +264,7 @@ public class CarAudioService extends MediaLibraryService {
             int startIndex,
             long startPositionMs
         ) {
+
             List<MediaItem> queue = new ArrayList<>();
             int index = -1;
 
