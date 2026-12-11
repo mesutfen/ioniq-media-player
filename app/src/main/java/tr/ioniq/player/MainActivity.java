@@ -1,6 +1,16 @@
 package tr.ioniq.player;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import java.util.List;
+import java.util.Collections;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.net.Uri;
@@ -40,7 +50,7 @@ public class MainActivity extends Activity {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(16), dp(12), dp(16), dp(8));
         TextView title = new TextView(this);
-        title.setText("IONIQ Media Player");
+        title.setText("IONIQ Media Player v0.2");
         title.setTextSize(24);
         title.setTextColor(Color.WHITE);
         header.addView(title);
@@ -59,6 +69,22 @@ public class MainActivity extends Activity {
         play.setText("Yayını aç");
         play.setOnClickListener(v -> openStream());
         header.addView(play);
+        LinearLayout actions = new LinearLayout(this);
+        Button save = new Button(this); save.setText("Kanal ekle");
+        save.setOnClickListener(v -> saveChannel());
+        actions.addView(save, new LinearLayout.LayoutParams(0,-2,1));
+        Button list = new Button(this); list.setText("Kanallar");
+        list.setOnClickListener(v -> showChannels(false));
+        actions.addView(list, new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(actions);
+        LinearLayout extra = new LinearLayout(this);
+        Button importList = new Button(this); importList.setText("M3U aktar");
+        importList.setOnClickListener(v -> importM3u());
+        extra.addView(importList, new LinearLayout.LayoutParams(0,-2,1));
+        Button fav = new Button(this); fav.setText("Favoriler");
+        fav.setOnClickListener(v -> showChannels(true));
+        extra.addView(fav,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(extra);
         status = new TextView(this);
         status.setText("Hazır");
         header.addView(status);
@@ -71,6 +97,7 @@ public class MainActivity extends Activity {
         root.addView(fullscreen);
         setContentView(root);
         player = new ExoPlayer.Builder(this).build();
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         video.setPlayer(player);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
@@ -98,6 +125,62 @@ public class MainActivity extends Activity {
         player.setMediaItem(item.build());
         player.prepare();
         player.play();
+    }
+    private void saveChannel() {
+        String address=url.getText().toString().trim();
+        if(!ChannelStore.valid(address)) { status.setText("Geçerli HTTPS adresi girin."); return; }
+        EditText name=new EditText(this); name.setSingleLine(true); name.setHint("Kanal adı");
+        new AlertDialog.Builder(this).setTitle("Kanal ekle").setView(name).setNegativeButton("Vazgeç",null)
+            .setPositiveButton("Kaydet",(d,w)->{
+                String n=name.getText().toString().trim(); if(n.isEmpty()) n="Yeni kanal";
+                int count=ChannelStore.merge(this,Collections.singletonList(new ChannelStore.Channel(n,address,forceHls.isChecked()||ChannelStore.hls(address),true)));
+                status.setText(count==1?"Kanal favorilere eklendi.":"Kanal zaten var veya liste dolu.");
+            }).show();
+    }
+    private void showChannels(boolean onlyFav) {
+        List<ChannelStore.Channel> list=ChannelStore.read(this);
+        if(onlyFav) list.removeIf(c->!c.favorite);
+        if(list.isEmpty()) { Toast.makeText(this,"Liste boş.",Toast.LENGTH_SHORT).show(); return; }
+        String[] labels=new String[list.size()];
+        for(int i=0;i<list.size();i++) labels[i]=(list.get(i).favorite?"★ ":"")+list.get(i).name;
+        new AlertDialog.Builder(this).setTitle(onlyFav?"Favoriler":"Tüm kanallar").setItems(labels,(d,i)->{
+            ChannelStore.Channel selected=list.get(i);
+            String[] options={"Telefonda oynat",selected.favorite?"Favoriden çıkar":"Favoriye ekle","Sil"};
+            new AlertDialog.Builder(this).setTitle(selected.name).setItems(options,(d2,j)->{
+                if(j==0) { url.setText(selected.url); forceHls.setChecked(selected.hls); openStream(); }
+                else {
+                    List<ChannelStore.Channel> all=ChannelStore.read(this);
+                    if(j==1) for(ChannelStore.Channel c:all) { if(c.id.equals(selected.id)) c.favorite=!c.favorite; }
+                    if(j==2) all.removeIf(c->c.id.equals(selected.id));
+                    ChannelStore.save(this,all); showChannels(onlyFav);
+                }
+            }).show();
+        }).setNegativeButton("Kapat",null).show();
+    }
+    private void importM3u() {
+        EditText address=new EditText(this); address.setSingleLine(true); address.setHint("https://.../liste.m3u");
+        new AlertDialog.Builder(this).setTitle("HTTPS M3U kanal listesi").setView(address).setNegativeButton("Vazgeç",null)
+            .setPositiveButton("Aktar",(d,w)->{
+                String a=address.getText().toString().trim();
+                if(!ChannelStore.valid(a)) { status.setText("Geçerli HTTPS liste adresi girin."); return; }
+                status.setText("Kanal listesi alınıyor…");
+                new Thread(()->{
+                    HttpsURLConnection conn=null;
+                    try {
+                        conn=(HttpsURLConnection)new URL(a).openConnection();
+                        conn.setConnectTimeout(10000); conn.setReadTimeout(15000); conn.setInstanceFollowRedirects(false);
+                        if(conn.getResponseCode()!=200) throw new java.io.IOException("HTTP "+conn.getResponseCode());
+                        ByteArrayOutputStream b=new ByteArrayOutputStream();
+                        try(InputStream in=conn.getInputStream()) {
+                            byte[] buf=new byte[8192]; int n;
+                            while((n=in.read(buf))!=-1) { if(b.size()+n>2*1024*1024) throw new java.io.IOException("Liste 2 MB sınırını aşıyor."); b.write(buf,0,n); }
+                        }
+                        List<ChannelStore.Channel> parsed=ChannelStore.parse(new String(b.toByteArray(),StandardCharsets.UTF_8));
+                        runOnUiThread(()->{ if(!isFinishing()&&!isDestroyed()) { int count=ChannelStore.merge(this,parsed); status.setText(count+" kanal eklendi (yalnızca HTTPS)."); }});
+                    } catch(Exception e) { runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()) status.setText("Liste aktarılamadı. Adresi ve M3U biçimini kontrol edin.");}); }
+                    finally { if(conn!=null) conn.disconnect(); }
+                }).start();
+            }).show();
     }
     private void setExpanded(boolean on) {
         expanded = on;
